@@ -1,0 +1,123 @@
+local Players=game:GetService("Players")
+local RunService=game:GetService("RunService")
+local TweenService=game:GetService("TweenService")
+local ReplicatedStorage=game:GetService("ReplicatedStorage")
+local lp=Players.LocalPlayer
+local char=lp.Character or lp.CharacterAdded:Wait()
+local CFG={NoCooldown=false,InfEnergy=false,AutoAbility=false,AutoUlt=false,GodMode=false,AutoHover=false,WalkSpeed=60,SpamDelay=0.1}
+local function getChar() char=lp.Character return char end
+local function getHum() local c=getChar() return c and c:FindFirstChildOfClass("Humanoid") end
+local function getHRP() local c=getChar() return c and c:FindFirstChild("HumanoidRootPart") end
+lp.CharacterAdded:Connect(function(c) char=c task.wait(1.2) local h=c:FindFirstChildOfClass("Humanoid") if h then h.WalkSpeed=CFG.WalkSpeed end end)
+local ABILITY_KW={"Ability","ability","Skill","skill","Attack","attack","Power","power","Shoot","shoot","Web","web","Dash","dash","Punch","punch","Kick","kick","Beam","beam","Throw","throw","UseAbility","Q","E","R","F","Ability1","Ability2","Ability3","Ability4","Move1","Move2","Move3","Move4"}
+local ULT_KW={"Ult","ult","Ultimate","ultimate","Super","super","Final","final","UltimateAbility","Finisher","X","Ability5","Move5"}
+local function getAllRemotes() local list={} for _,v in pairs(game:GetDescendants()) do if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then table.insert(list,v) end end return list end
+local function match(name,kws) for _,k in pairs(kws) do if name:lower():find(k:lower()) then return true end end return false end
+local hookedCD={}
+local function hookCooldowns()
+    for _,root in pairs({lp,getChar(),ReplicatedStorage}) do
+        if not root then continue end
+        for _,obj in pairs(root:GetDescendants()) do
+            if hookedCD[obj] then continue end
+            if obj:IsA("NumberValue") or obj:IsA("IntValue") then
+                local n=obj.Name:lower()
+                if n:find("cool") or n:find("cd") or n:find("wait") or n:find("timer") or n:find("delay") or n:find("charge") then
+                    hookedCD[obj]=true
+                    pcall(function() obj.Value=0 obj.Changed:Connect(function(v) if CFG.NoCooldown and v>0 then task.defer(function() obj.Value=0 end) end end) end)
+                end
+            end
+        end
+    end
+end
+local hookedE={}
+local function hookEnergy()
+    for _,root in pairs({lp,getChar(),ReplicatedStorage}) do
+        if not root then continue end
+        for _,obj in pairs(root:GetDescendants()) do
+            if hookedE[obj] then continue end
+            if obj:IsA("NumberValue") or obj:IsA("IntValue") then
+                local n=obj.Name:lower()
+                if n:find("energy") or n:find("mana") or n:find("stamina") or n:find("power") or n:find("sp") or n:find("charge") then
+                    hookedE[obj]=true
+                    local maxV=math.max(obj.Value,100)
+                    local mx=root:FindFirstChild("Max"..obj.Name,true)
+                    if mx then maxV=mx.Value end
+                    pcall(function() obj.Value=maxV obj.Changed:Connect(function(v) if CFG.InfEnergy and v<maxV*0.8 then task.defer(function() obj.Value=maxV end) end end) end)
+                end
+            end
+        end
+    end
+end
+local function applyGod() local c=getChar() if not c then return end local h=c:FindFirstChildOfClass("Humanoid") if not h then return end if CFG.GodMode then h.MaxHealth=math.huge h.Health=math.huge h:SetStateEnabled(Enum.HumanoidStateType.Dead,false) end end
+local hoverBV
+local function startHover() local hrp=getHRP() if not hrp then return end hoverBV=Instance.new("BodyVelocity") hoverBV.MaxForce=Vector3.new(0,1e9,0) hoverBV.Velocity=Vector3.zero hoverBV.Parent=hrp end
+local function stopHover() if hoverBV then hoverBV:Destroy() hoverBV=nil end end
+local function getNearestEnemy() local hrp=getHRP() if not hrp then return nil end local best,bestD=nil,120 for _,p in pairs(Players:GetPlayers()) do if p==lp then continue end local ec=p.Character if not ec then continue end local eh=ec:FindFirstChild("HumanoidRootPart") local hum=ec:FindFirstChildOfClass("Humanoid") if not eh or not hum or hum.Health<=0 then continue end local d=(hrp.Position-eh.Position).Magnitude if d<bestD then best=p bestD=d end end return best end
+task.spawn(function()
+    while task.wait(CFG.SpamDelay) do
+        if not CFG.AutoAbility and not CFG.AutoUlt then continue end
+        local enemy=getNearestEnemy() local ec=enemy and enemy.Character
+        for _,v in pairs(getAllRemotes()) do
+            if CFG.AutoAbility and match(v.Name,ABILITY_KW) then pcall(function() if v:IsA("RemoteEvent") then if ec then v:FireServer(enemy,ec) else v:FireServer() end end end) end
+            if CFG.AutoUlt and match(v.Name,ULT_KW) then pcall(function() if v:IsA("RemoteEvent") then if ec then v:FireServer(enemy,ec) else v:FireServer() end end end) end
+            task.wait(0.02)
+        end
+    end
+end)
+RunService.Heartbeat:Connect(function()
+    local h=getHum() if h then h.WalkSpeed=CFG.WalkSpeed end
+    if CFG.GodMode then applyGod() end
+    if CFG.NoCooldown then hookCooldowns() end
+    if CFG.InfEnergy then hookEnergy() end
+    if CFG.AutoHover and hoverBV then local hrp=getHRP() if hrp and hrp.Position.Y<5 then hoverBV.Velocity=Vector3.new(0,20,0) else hoverBV.Velocity=Vector3.zero end end
+end)
+local PG=lp:WaitForChild("PlayerGui")
+if PG:FindFirstChild("MarvelHub") then PG.MarvelHub:Destroy() end
+local SG=Instance.new("ScreenGui") SG.Name="MarvelHub" SG.ResetOnSpawn=false SG.IgnoreGuiInset=true SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling SG.Parent=PG
+local Main=Instance.new("Frame") Main.Size=UDim2.new(0,260,0,500) Main.Position=UDim2.new(0,10,0,60) Main.BackgroundColor3=Color3.fromRGB(10,10,22) Main.BorderSizePixel=0 Main.ClipsDescendants=true Main.Parent=SG
+Instance.new("UICorner",Main).CornerRadius=UDim.new(0,10)
+local sk=Instance.new("UIStroke",Main) sk.Color=Color3.fromRGB(220,30,50) sk.Thickness=1.5
+local Top=Instance.new("Frame") Top.Size=UDim2.new(1,0,0,44) Top.BackgroundColor3=Color3.fromRGB(20,10,20) Top.BorderSizePixel=0 Top.Parent=Main
+Instance.new("UICorner",Top).CornerRadius=UDim.new(0,10)
+local TL=Instance.new("TextLabel") TL.Text="⚡ Marvel & DC Hub" TL.Size=UDim2.new(1,-54,1,0) TL.Position=UDim2.new(0,10,0,0) TL.BackgroundTransparency=1 TL.TextColor3=Color3.fromRGB(255,60,80) TL.TextSize=13 TL.Font=Enum.Font.GothamBold TL.TextXAlignment=Enum.TextXAlignment.Left TL.Parent=Top
+local CB=Instance.new("TextButton") CB.Text="✕" CB.Size=UDim2.new(0,40,0,40) CB.Position=UDim2.new(1,-44,0.5,-20) CB.BackgroundColor3=Color3.fromRGB(200,30,50) CB.TextColor3=Color3.fromRGB(255,255,255) CB.TextSize=16 CB.Font=Enum.Font.GothamBold CB.BorderSizePixel=0 CB.Parent=Top
+Instance.new("UICorner",CB).CornerRadius=UDim.new(0,8)
+CB.MouseButton1Click:Connect(function() SG:Destroy() end)
+CB.TouchTap:Connect(function() SG:Destroy() end)
+local dragging=false local dragStart,startPos=nil,nil
+local function onInputBegan(input) if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=true dragStart=input.Position startPos=Main.Position end end
+local function onInputChanged(input) if dragging and(input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseMovement) then local d=input.Position-dragStart Main.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+d.X,startPos.Y.Scale,startPos.Y.Offset+d.Y) end end
+local function onInputEnded(input) if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then dragging=false end end
+Top.InputBegan:Connect(onInputBegan) Top.InputChanged:Connect(onInputChanged) Top.InputEnded:Connect(onInputEnded)
+local SF=Instance.new("Frame") SF.Size=UDim2.new(1,-16,0,30) SF.Position=UDim2.new(0,8,0,52) SF.BackgroundColor3=Color3.fromRGB(20,10,20) SF.BorderSizePixel=0 SF.Parent=Main
+Instance.new("UICorner",SF).CornerRadius=UDim.new(0,6)
+local SL=Instance.new("TextLabel") SL.Size=UDim2.new(1,-8,1,0) SL.Position=UDim2.new(0,6,0,0) SL.BackgroundTransparency=1 SL.TextColor3=Color3.fromRGB(255,120,140) SL.TextSize=11 SL.Font=Enum.Font.Gotham SL.TextXAlignment=Enum.TextXAlignment.Left SL.Text="● Ready" SL.Parent=SF
+task.spawn(function() while task.wait(1) do local e=getNearestEnemy() SL.Text=e and "● Target: "..e.Name or "● No target" end end)
+local function sec(t,y) local l=Instance.new("TextLabel") l.Text=t l.Size=UDim2.new(1,-16,0,20) l.Position=UDim2.new(0,8,0,y) l.BackgroundTransparency=1 l.TextColor3=Color3.fromRGB(220,30,50) l.TextSize=10 l.Font=Enum.Font.GothamBold l.TextXAlignment=Enum.TextXAlignment.Left l.Parent=Main end
+local function tog(label,y,key,onChange)
+    local bg=Instance.new("Frame") bg.Size=UDim2.new(1,-16,0,42) bg.Position=UDim2.new(0,8,0,y) bg.BackgroundColor3=Color3.fromRGB(18,10,22) bg.BorderSizePixel=0 bg.Parent=Main
+    Instance.new("UICorner",bg).CornerRadius=UDim.new(0,8)
+    local lbl=Instance.new("TextLabel") lbl.Text=label lbl.Size=UDim2.new(1,-70,1,0) lbl.Position=UDim2.new(0,10,0,0) lbl.BackgroundTransparency=1 lbl.TextColor3=Color3.fromRGB(220,210,230) lbl.TextSize=12 lbl.Font=Enum.Font.Gotham lbl.TextXAlignment=Enum.TextXAlignment.Left lbl.Parent=bg
+    local tb=Instance.new("Frame") tb.Size=UDim2.new(0,52,0,28) tb.Position=UDim2.new(1,-60,0.5,-14) tb.BackgroundColor3=Color3.fromRGB(50,40,60) tb.BorderSizePixel=0 tb.Parent=bg
+    Instance.new("UICorner",tb).CornerRadius=UDim.new(1,0)
+    local kn=Instance.new("Frame") kn.Size=UDim2.new(0,22,0,22) kn.Position=UDim2.new(0,3,0.5,-11) kn.BackgroundColor3=Color3.fromRGB(150,130,170) kn.BorderSizePixel=0 kn.Parent=tb
+    Instance.new("UICorner",kn).CornerRadius=UDim.new(1,0)
+    local b=Instance.new("TextButton") b.Size=UDim2.new(1,0,1,0) b.BackgroundTransparency=1 b.Text="" b.Parent=bg
+    local function toggle() CFG[key]=not CFG[key] local on=CFG[key] TweenService:Create(tb,TweenInfo.new(.2),{BackgroundColor3=on and Color3.fromRGB(220,30,50) or Color3.fromRGB(50,40,60)}):Play() TweenService:Create(kn,TweenInfo.new(.2),{Position=on and UDim2.new(0,27,0.5,-11) or UDim2.new(0,3,0.5,-11)}):Play() SL.Text="● "..(on and "ON" or "OFF")..": "..label if onChange then onChange(on) end end
+    b.MouseButton1Click:Connect(toggle) b.TouchTap:Connect(toggle)
+end
+sec("── ABILITY ──",90)
+tog("⚡ No Cooldown",114,"NoCooldown")
+tog("💥 Auto Spam Ability",160,"AutoAbility")
+tog("☄️  Auto Ultimate",206,"AutoUlt")
+sec("── ENERGY / HP ──",256)
+tog("🔋 Infinite Energy",278,"InfEnergy")
+tog("🛡️  God Mode",324,"GodMode")
+sec("── MOVEMENT ──",372)
+tog("🚁 Auto Hover",394,"AutoHover",function(on) if on then startHover() else stopHover() end end)
+local spRow=Instance.new("Frame") spRow.Size=UDim2.new(1,-16,0,42) spRow.Position=UDim2.new(0,8,0,444) spRow.BackgroundColor3=Color3.fromRGB(18,10,22) spRow.BorderSizePixel=0 spRow.Parent=Main
+Instance.new("UICorner",spRow).CornerRadius=UDim.new(0,8)
+local spLbl=Instance.new("TextLabel") spLbl.Text="🏃 Speed: "..CFG.WalkSpeed spLbl.Size=UDim2.new(1,-110,1,0) spLbl.Position=UDim2.new(0,10,0,0) spLbl.BackgroundTransparency=1 spLbl.TextColor3=Color3.fromRGB(200,180,220) spLbl.TextSize=12 spLbl.Font=Enum.Font.Gotham spLbl.TextXAlignment=Enum.TextXAlignment.Left spLbl.Parent=spRow
+local function spBtn(txt,xOff,delta) local b=Instance.new("TextButton") b.Text=txt b.Size=UDim2.new(0,40,0,30) b.Position=UDim2.new(1,xOff,0.5,-15) b.BackgroundColor3=Color3.fromRGB(220,30,50) b.TextColor3=Color3.fromRGB(255,255,255) b.TextSize=16 b.Font=Enum.Font.GothamBold b.BorderSizePixel=0 b.Parent=spRow Instance.new("UICorner",b).CornerRadius=UDim.new(0,6) local function tap() CFG.WalkSpeed=math.clamp(CFG.WalkSpeed+delta,16,300) spLbl.Text="🏃 Speed: "..CFG.WalkSpeed local h=getHum() if h then h.WalkSpeed=CFG.WalkSpeed end end b.MouseButton1Click:Connect(tap) b.TouchTap:Connect(tap) end
+spBtn("-",-90,-10)
+spBtn("+",-46,10)
